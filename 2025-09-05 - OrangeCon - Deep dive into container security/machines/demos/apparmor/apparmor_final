@@ -1,0 +1,19 @@
+include <tunables/global>
+
+/app/application.sh {
+  include <abstractions/base>
+  include <abstractions/bash>
+  include <abstractions/consoles>
+  include <abstractions/user-tmp>
+
+  /etc/ld.so.cache r,
+  /etc/locale.alias r,
+  /usr/bin/bash ix,
+  /usr/bin/pandoc mrix,
+  /usr/bin/rm mrix,
+  /usr/bin/wc mrix,
+  /usr/share/pandoc/data/abbreviations r,
+  /app/application.sh r,
+  owner /proc/*/task/*/comm rw,
+  owner /app/text.txt r,
+}

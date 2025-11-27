@@ -1,0 +1,80 @@
+# -*- mode: ruby -*-
+# vi: set ft=ruby :
+
+# All Vagrant configuration is done below. The "2" in Vagrant.configure
+# configures the configuration version (we support older styles for
+# backwards compatibility). Please don't change it unless you know what
+# you're doing.
+Vagrant.configure("2") do |config|
+  # Disable GUI
+  config.vm.provider "virtualbox" do |v|
+    v.gui = false
+    v.memory = 4096
+    v.cpus = 4
+  end
+  
+  # Kali machine
+  config.vm.define "kali" do |kali|
+    kali.vm.box = "kalilinux/rolling"
+    kali.vm.network "private_network", ip: "10.10.78.10", virtualbox__intnet: "isolatednet1"
+    kali.vm.network "forwarded_port", id: "ssh", host: 2010, guest: 22
+    kali.vm.provider "virtualbox" do |v|
+      v.gui = true
+    end
+
+    kali.vm.provision "shell", inline: <<-SHELL
+      # Adapter requires reset to get the address
+      sudo ifdown eth1
+      sudo ifup eth1
+
+      sudo msfdb init
+
+      # Update wpscan (token can be found in https://wpscan.com)
+      wpscan --update --api-token UMKXd5xUfEvXsaol1jsee6i0ZksIBFZVuFoxsJEEEqQ
+    SHELL
+  end
+  
+  # Container server
+  config.vm.define "container" do |container|
+    container.vm.box = "debian/bookworm64"
+    container.vm.network "private_network", ip: "10.10.78.12", virtualbox__intnet: "isolatednet1" 
+    container.vm.network "forwarded_port", id: "ssh", host: 2012, guest: 22
+    container.vm.provision :docker, 
+      images: ["ubuntu",
+        "redis:alpine",
+        "blueteamsteve/cve-2021-41773:with-cgid"] 
+
+    # Provisioning
+    container.vm.provision "shell", inline: <<-SHELL
+      set -x
+      sudo apt-get update
+      sudo apt-get install -y podman btop curl wget git docker-compose-plugin pv apparmor-utils pandoc
+      sudo docker swarm init --advertise-addr 10.10.78.12
+
+      # Install Dive
+      # DIVE_VERSION=$(curl -sL "https://api.github.com/repos/wagoodman/dive/releases/latest" | grep '"tag_name":' | sed -E 's/.*"v([^"]+)".*/\1/')
+      DIVE_VERSION=0.12.0
+      curl -OL https://github.com/wagoodman/dive/releases/download/v${DIVE_VERSION}/dive_${DIVE_VERSION}_linux_amd64.deb
+      sudo apt install ./dive_${DIVE_VERSION}_linux_amd64.deb
+      rm dive_${DIVE_VERSION}_linux_amd64.deb
+
+      # Pull podman images
+      podman pull ubuntu
+    SHELL
+
+    container.vm.provision "docker", run: "always" do |d|
+      # Vulnerable containers
+      # https://github.com/BlueTeamSteve/CVE-2021-41773
+      d.run "vuln2", 
+        image: "blueteamsteve/cve-2021-41773:with-cgid",
+        args: "-dit -p 8080:80"
+      
+      d.build_image "/vagrant/demos/apparmor/",
+        args: "-t apparmor-demo"
+
+      d.build_image "/vagrant/demos/minimal/",
+        args: "-t minimal-demo"
+    end
+  end
+
+end
